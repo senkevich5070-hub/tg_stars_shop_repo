@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Магазин звёзд</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body { font-family: Inter, Arial, sans-serif; margin: 20px; background:#f7f7f7; }
+    .card { background:#fff; padding:20px; border-radius:12px; box-shadow:0 2px 8px rgba(0,0,0,0.06); margin-bottom:20px; }
+    button { padding:12px 20px; border:none; border-radius:10px; font-size:16px; cursor:pointer; background:#0088cc; color:#fff; }
+    .primary { background:#2b9edb; color:#fff; border:none; padding:10px 14px; border-radius:10px; cursor:pointer; }
+    input { padding:10px; border-radius:8px; border:1px solid #e6e9ef; width:100%; box-sizing:border-box; margin-bottom:8px; }
+    .muted { color:#6b7280; font-size:14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>⭐ Магазин звёзд</h1>
+    <div id="userBlock" class="muted">Проверка авторизации...</div>
+  </div>
+
+  <div class="card">
+    <h3>Баланс: <span id="balance">—</span> ⭐</h3>
+    <div style="display:flex; gap:8px; margin-top:10px;">
+      <button class="primary" onclick="buyStars(10)">Купить 10 ⭐</button>
+      <button onclick="buyStars(50)">Купить 50 ⭐</button>
+      <button onclick="buyStars(100)">Купить 100 ⭐</button>
+    </div>
+    <div style="margin-top:10px" class="muted">Платежи в примере имитируются (без реальных карт). Для настоящих платежей интегрируй Stripe/т.п.</div>
+  </div>
+
+  <div class="card">
+    <h3>Передать звёзды</h3>
+    <input id="recipient" placeholder="Telegram ID получателя (например 123456789)"/>
+    <input id="amount" placeholder="Количество звёзд"/>
+    <button class="primary" onclick="transfer()">Передать</button>
+    <div id="transferResult" class="muted" style="margin-top:8px"></div>
+  </div>
+
+<script>
+  const tg = window.Telegram.WebApp;
+  try { tg.expand(); } catch(e) {}
+  const API_BASE = (location.protocol + '//' + location.host) + '/api';
+
+  async function init() {
+    try {
+      const initData = tg.initData;
+      if (!initData) {
+        document.getElementById('userBlock').innerText = 'Ошибка: открой приложение через бота (нет initData).';
+        return;
+      }
+      const res = await fetch(API_BASE + '/verify', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ initData })
+      });
+      const j = await res.json();
+      if (!res.ok) throw j;
+      window.SESSION = j.session;
+      window.ME = j.user;
+      updateUI();
+      await loadBalance();
+    } catch (e) {
+      console.error(e);
+      document.getElementById('userBlock').innerText = 'Ошибка авторизации. Открой консоль.';
+    }
+  }
+
+  function updateUI(){
+    const u = window.ME;
+    document.getElementById('userBlock').innerText =
+      u ? `${u.first_name || ''} ${u.last_name || ''} (@${u.username || ''}) — ID ${u.id}` : 'Неизвестный пользователь';
+  }
+
+  async function loadBalance(){
+    const res = await fetch(API_BASE + '/balance', {
+      method: 'GET',
+      headers: { 'Authorization': 'Bearer ' + window.SESSION }
+    });
+    const j = await res.json();
+    if (res.ok) {
+      document.getElementById('balance').innerText = j.balance;
+    } else {
+      document.getElementById('balance').innerText = '—';
+    }
+  }
+
+  async function buyStars(count){
+    try {
+      const res = await fetch(API_BASE + '/buy', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json','Authorization':'Bearer '+window.SESSION},
+        body: JSON.stringify({ count })
+      });
+      const j = await res.json();
+      if (!res.ok) throw j;
+      document.getElementById('balance').innerText = j.balance;
+      try { tg.showAlert(`Успех: куплено ${count} ⭐`); } catch(e){}
+    } catch (e) {
+      console.error(e);
+      try { tg.showAlert('Ошибка покупки.'); } catch(err){}
+    }
+  }
+
+  async function transfer(){
+    const to = document.getElementById('recipient').value.trim();
+    const amount = Number(document.getElementById('amount').value);
+    document.getElementById('transferResult').innerText = 'Отправка...';
+    try {
+      const res = await fetch(API_BASE + '/transfer', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json','Authorization':'Bearer '+window.SESSION},
+        body: JSON.stringify({ to: to, amount })
+      });
+      const j = await res.json();
+      if (!res.ok) throw j;
+      document.getElementById('transferResult').innerText = `ОК — передано ${amount} ⭐ пользователю ${to}`;
+      document.getElementById('balance').innerText = j.balance;
+    } catch (e) {
+      console.error(e);
+      document.getElementById('transferResult').innerText = 'Ошибка при передаче.';
+      try { tg.showAlert('Ошибка при передаче.'); } catch(err){}
+    }
+  }
+
+  init();
+</script>
+</body>
+</html>
